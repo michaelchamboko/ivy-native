@@ -291,16 +291,49 @@ public sealed partial class OverlayWindow : Window
 
                 case ParagraphBlock paragraph:
                 {
+                    // Reconstruct the source line so rule lines and cue prefixes can be classified.
+                    var rawLine = string.Concat(paragraph.Runs.Select(r => r.Text));
+
+                    // A line of only ---- / ==== is a rule, not text — render a thin divider.
+                    if (rawLine.Length >= 4 && rawLine.All(c => c is '-' or '='))
+                    {
+                        element = new Border
+                        {
+                            Height     = 1,
+                            Margin     = new Thickness(16, 6, 16, 6),
+                            Opacity    = 0.25,
+                            Background = foreground,
+                        };
+                        break;
+                    }
+
+                    bool isMeta  = rawLine.StartsWith("PURPOSE:",   StringComparison.OrdinalIgnoreCase)
+                                || rawLine.StartsWith("NOTE:",      StringComparison.OrdinalIgnoreCase)
+                                || rawLine.StartsWith("ROOT FEAR:", StringComparison.OrdinalIgnoreCase);
+                    bool isStep  = rawLine.StartsWith("STEP ",    StringComparison.OrdinalIgnoreCase);
+                    bool isPause = rawLine.StartsWith(">> PAUSE", StringComparison.OrdinalIgnoreCase);
+
                     var tb = new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
-                        FontSize     = ViewModel.FontSize,
+                        FontSize     = isMeta ? Math.Max(12, ViewModel.FontSize - 3) : ViewModel.FontSize,
                         FontFamily   = fontFamily,
                         Foreground   = foreground,
                         LineHeight   = ViewModel.FontSize * LineHeightRatio,
-                        Margin       = new Thickness(16, 0, 16, 0),
+                        Margin       = isStep ? new Thickness(16, 8, 16, 0) : new Thickness(16, 0, 16, 0),
                         IsTextSelectionEnabled = false,
                     };
+                    if (isMeta) tb.Opacity = 0.55;
+                    if (isStep)
+                    {
+                        tb.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 120, 210, 255));
+                        tb.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    }
+                    if (isPause)
+                    {
+                        tb.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 120, 80));
+                        tb.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    }
 
                     if (paragraph.Runs.Count == 0)
                     {
@@ -313,13 +346,21 @@ public sealed partial class OverlayWindow : Window
                         foreach (var run in paragraph.Runs)
                         {
                             var inlineRun = new Run { Text = run.Text };
-                            if (run.Bold)   inlineRun.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-                            if (run.Italic) inlineRun.FontStyle  = Windows.UI.Text.FontStyle.Italic;
+                            if (run.Bold)
+                            {
+                                // **question** spans — bright yellow so spoken questions stand out.
+                                inlineRun.FontWeight  = Microsoft.UI.Text.FontWeights.Bold;
+                                inlineRun.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 240, 80));
+                            }
+                            if (run.Italic) inlineRun.FontStyle = Windows.UI.Text.FontStyle.Italic;
                             tb.Inlines.Add(inlineRun);
                         }
                     }
 
-                    _paragraphTextBlocks.Add(tb);
+                    // Cue lines keep their own colors — exclude them from the stock list so a
+                    // live FontColor change in Settings doesn't overwrite them.
+                    if (!isMeta && !isStep && !isPause)
+                        _paragraphTextBlocks.Add(tb);
                     element = tb;
                     break;
                 }
