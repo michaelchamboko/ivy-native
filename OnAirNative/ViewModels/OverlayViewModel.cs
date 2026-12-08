@@ -287,6 +287,15 @@ public partial class OverlayViewModel : ObservableObject
         ShowTokenUsageInInsights = config.Current.ShowTokenUsageInInsights;
         ShowFollowUpsInInsights        = config.Current.ShowFollowUpsInInsights;
         ShowExternalInsightsInInsights = config.Current.ShowExternalInsightsInInsights;
+
+        // Restore the script from the last session — without this the TP always reset to the
+        // "Load a script to begin" placeholder after a restart, losing whatever was on screen.
+        if (!string.IsNullOrEmpty(config.Current.LastScriptText))
+        {
+            ScriptText = config.Current.LastScriptText;
+            if (!string.IsNullOrEmpty(config.Current.LastScriptPath))
+                LoadedFileName = Path.GetFileName(config.Current.LastScriptPath);
+        }
     }
 
     // ── Scroll mode changes ───────────────────────────────────────────────────
@@ -512,6 +521,9 @@ public partial class OverlayViewModel : ObservableObject
             LoadedFileName = Path.GetFileName(filePath);
             ScrollOffset   = 0;
             CurrentMode    = OverlayMode.Script;
+            _config.Current.LastScriptPath = filePath;
+            _config.Current.LastScriptText = ScriptText;
+            _config.Save();
         }
         catch (Exception ex)
         {
@@ -534,7 +546,13 @@ public partial class OverlayViewModel : ObservableObject
     // Re-parses into ScriptDocument every time the raw text changes (new file loaded, remote
     // "set script text", etc.) — ScriptText itself stays the single source of truth (also
     // what MCP/Stream Deck see), ScriptDocument is purely a derived, recomputed view of it.
-    partial void OnScriptTextChanged(string value) => ScriptDocument = ScriptParser.Parse(value);
+    // Also mirrors the text into config (in-memory; Config.Save() on close persists it) so a
+    // script pushed remotely is still there after a restart.
+    partial void OnScriptTextChanged(string value)
+    {
+        ScriptDocument = ScriptParser.Parse(value);
+        _config.Current.LastScriptText = value;
+    }
 
     // ── Scroll ────────────────────────────────────────────────────────────────
 

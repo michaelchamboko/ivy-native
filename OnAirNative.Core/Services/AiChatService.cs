@@ -89,7 +89,7 @@ public sealed class AiChatService : IDisposable
     /// here, since searching the knowledge base is a separate concern from sending a chat
     /// request.</param>
     public Task<AiResult> GetAnswerAsync(string question, AppConfig cfg, IReadOnlyList<ChatTurn>? history = null, string? knowledgeBaseContext = null) =>
-        cfg.Provider switch
+        ResolveChatProvider(cfg) switch
         {
             "anthropic" => CallAnthropicAsync(question, cfg, history, knowledgeBaseContext),
             _           => CallOpenAiCompatibleAsync(question, cfg, history, knowledgeBaseContext),
@@ -163,7 +163,7 @@ public sealed class AiChatService : IDisposable
             "building on what was just discussed). Reply with ONLY the 3 questions, one per line, " +
             "no numbering, no extra commentary.";
 
-        var result = cfg.Provider == "anthropic"
+        var result = ResolveChatProvider(cfg) == "anthropic"
             ? await SendAnthropicAsync("", [new { role = "user", content = prompt }], FollowUpSuggestionsMaxTokens, cfg)
             : await SendOpenAiCompatibleAsync([new { role = "user", content = prompt }], FollowUpSuggestionsMaxTokens, cfg);
 
@@ -320,7 +320,7 @@ public sealed class AiChatService : IDisposable
     // provider routing (URL/model/key/isAzure per provider key) directly and precisely,
     // rather than only indirectly through a mocked HTTP call.
     internal static (string Url, string Model, string Key, bool IsAzure) ProviderParams(AppConfig cfg) =>
-        cfg.Provider switch
+        ResolveChatProvider(cfg) switch
         {
             "azure"  => ($"{cfg.Azure.Endpoint.TrimEnd('/')}/openai/deployments/{Uri.EscapeDataString(cfg.Azure.ChatDeployment)}/chat/completions?api-version=2024-10-21",
                          cfg.Azure.ChatDeployment, cfg.Azure.Key, true),
@@ -334,8 +334,42 @@ public sealed class AiChatService : IDisposable
                          cfg.Mistral.ChatModel, cfg.Mistral.Key, false),
             "local"  => ($"{cfg.Local.BaseUrl.TrimEnd('/')}/chat/completions",
                          cfg.Local.ChatModel, cfg.Local.Key, false),
-            _        => throw new InvalidOperationException($"Unknown provider: {cfg.Provider}"),
+            _        => throw new InvalidOperationException($"Unknown provider: {ResolveChatProvider(cfg)}"),
         };
+
+    /// <summary>Which chat provider will actually be called. Falls back to the self-hosted
+    /// "local" server when a KNOWN provider has no usable credentials/endpoint — e.g.
+    /// Provider=groq with an empty key while Ollama/LM Studio is already configured under
+    /// Local — so a Q&A turn doesn't die on an empty Bearer token when a working local model
+    /// is right there. Unknown provider names are left untouched (so ProviderParams still
+    /// throws), and if neither is configured the originally-selected provider is returned
+    /// unchanged so the existing HTTP error text still names what the user picked.</summary>
+    public static string ResolveChatProvider(AppConfig cfg)
+    {
+        var p = cfg.Provider;
+        if (IsChatProviderConfigured(p, cfg)) return p;
+        if (IsKnownChatProvider(p) && IsChatProviderConfigured("local", cfg)) return "local";
+        return p;
+    }
+
+    private static bool IsKnownChatProvider(string provider) =>
+        provider is "azure" or "openai" or "groq" or "gemini" or "mistral" or "anthropic" or "local";
+
+    /// <summary>Whether a given provider key has enough settings to make a real chat call.</summary>
+    public static bool IsChatProviderConfigured(string provider, AppConfig cfg) => provider switch
+    {
+        "azure"     => !string.IsNullOrEmpty(cfg.Azure.Endpoint)
+                    && !string.IsNullOrEmpty(cfg.Azure.Key)
+                    && !string.IsNullOrEmpty(cfg.Azure.ChatDeployment),
+        "local"     => !string.IsNullOrEmpty(cfg.Local.BaseUrl)
+                    && !string.IsNullOrEmpty(cfg.Local.ChatModel),
+        "anthropic" => !string.IsNullOrEmpty(cfg.Anthropic.Key),
+        "openai"    => !string.IsNullOrEmpty(cfg.OpenAi.Key),
+        "groq"      => !string.IsNullOrEmpty(cfg.Groq.Key),
+        "gemini"    => !string.IsNullOrEmpty(cfg.Gemini.Key),
+        "mistral"   => !string.IsNullOrEmpty(cfg.Mistral.Key),
+        _           => false,
+    };
 
     private static object[] BuildMessages(string question, AppConfig cfg, IReadOnlyList<ChatTurn>? history, string? knowledgeBaseContext)
     {

@@ -124,6 +124,13 @@ public sealed class WhisperService : IDisposable
                         "Local Whisper model isn't loaded — load one in Settings → WHISPER MODEL, " +
                         "or uncheck \"Use local Whisper model\" in the Q&A tab to use a cloud provider instead.");
             }
+            // Safety net: if the chosen API path cannot possibly work (no key / no local-server
+            // whisper model) but a local ggml model IS loaded, use it instead of failing every
+            // recording. Without this, a user who set WhisperModelPath but left "Use local
+            // Whisper model" unchecked got a permanent "Local LM: no Whisper model configured"
+            // (or empty-key HTTP errors) and no transcript at all.
+            if (!IsApiTranscriptionConfigured(cfg) && IsLocalModelLoaded)
+                return await TranscribeLocalAsync(wavData);
             return await TranscribeViaApiAsync(wavData, cfg);
         }
         finally
@@ -239,7 +246,11 @@ public sealed class WhisperService : IDisposable
     /// "Test connection" reporting "Whisper: same as Chat (Groq)" when the user had deliberately
     /// picked Azure. Public so callers outside this class (e.g. "Test connection") test the
     /// exact provider that transcription will actually use.</summary>
-    public static string ResolveProvider(AppConfig cfg) => cfg.TranscriptionProvider;
+    public static string ResolveProvider(AppConfig cfg) => TranscriptionRouting.ResolveProvider(cfg);
+
+    /// <summary>Whether the configured API transcription path has enough settings to actually
+    /// make a request. Delegates to <see cref="TranscriptionRouting"/> (Core, unit-tested).</summary>
+    public static bool IsApiTranscriptionConfigured(AppConfig cfg) => TranscriptionRouting.IsApiTranscriptionConfigured(cfg);
 
     private static void ApplyAuth(HttpRequestMessage req, string provider, AppConfig cfg)
     {

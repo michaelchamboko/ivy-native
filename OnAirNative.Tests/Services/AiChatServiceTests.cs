@@ -566,6 +566,38 @@ public class AiChatServiceTests
         Assert.Equal(1, changeCount);
     }
 
+    // ── ResolveChatProvider (local fallback when the picked provider has no credentials) ──
+
+    [Fact]
+    public void ResolveChatProvider_ConfiguredProvider_Wins()
+    {
+        Assert.Equal("groq", AiChatService.ResolveChatProvider(MakeConfig("groq")));
+    }
+
+    [Fact]
+    public void ResolveChatProvider_MissingKey_FallsBackToLocalWhenLocalConfigured()
+    {
+        var cfg = MakeConfig("groq");
+        cfg.Groq.Key = "";
+        Assert.Equal("local", AiChatService.ResolveChatProvider(cfg));
+    }
+
+    [Fact]
+    public void ResolveChatProvider_MissingKey_NoLocalChatModel_KeepsOriginal()
+    {
+        var cfg = MakeConfig("groq");
+        cfg.Groq.Key = "";
+        cfg.Local.ChatModel = "";
+        Assert.Equal("groq", AiChatService.ResolveChatProvider(cfg));
+    }
+
+    [Fact]
+    public void ResolveChatProvider_UnknownProvider_IsNotSilentlySwapped()
+    {
+        // Must still reach ProviderParams's throw, not quietly become "local".
+        Assert.Equal("not-a-real-provider", AiChatService.ResolveChatProvider(MakeConfig("not-a-real-provider")));
+    }
+
     // ── Fake response builders ───────────────────────────────────────────────
 
     private static string OpenAiResponseJson(string content, int promptTokens, int completionTokens) =>

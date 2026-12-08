@@ -160,6 +160,15 @@ public class AppConfig
     // Whisper.net local model path (empty = use cloud API)
     public string WhisperModelPath { get; set; } = "";
 
+    /// <summary>Absolute path of the last script file the presenter loaded (display name +
+    /// reload hint). Empty on first run.</summary>
+    public string LastScriptPath { get; set; } = "";
+
+    /// <summary>Full text of the last loaded script, so closing and reopening the app restores
+    /// the teleprompter exactly as it was — including edits pushed via MCP/Web Remote without a
+    /// file on disk. Empty on first run (the "Load a script to begin" placeholder shows instead).</summary>
+    public string LastScriptText { get; set; } = "";
+
     // Explicit user choice of local vs. cloud Whisper for actual transcriptions — deliberately
     // NOT auto-derived from "is a model currently loaded", so loading a model in Settings (or
     // it auto-loading at startup) never silently switches real transcriptions to local without
